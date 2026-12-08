@@ -2,7 +2,7 @@
 
 module github.com/mercedes-benz/garm-provider-k8s
 
-go 1.27.2
+go 1.27.5
 
 require (
 	github.com/cloudbase/garm-provider-common v0.1.3
