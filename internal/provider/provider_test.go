@@ -215,8 +215,13 @@ func TestCreateInstance(t *testing.T) {
 									Value: "https://metadata.test",
 								},
 								{
-									Name:  "BEARER_TOKEN",
-									Value: "test-token",
+									Name: "BEARER_TOKEN",
+									ValueFrom: &corev1.EnvVarSource{
+										SecretKeyRef: &corev1.SecretKeySelector{
+											LocalObjectReference: corev1.LocalObjectReference{Name: spec.BearerTokenSecretName(instanceName)},
+											Key:                  spec.BearerTokenSecretKey,
+										},
+									},
 								},
 								{
 									Name:  "CALLBACK_URL",
@@ -418,8 +423,13 @@ func TestCreateInstance(t *testing.T) {
 									Value: "https://metadata.test",
 								},
 								{
-									Name:  "BEARER_TOKEN",
-									Value: "test-token",
+									Name: "BEARER_TOKEN",
+									ValueFrom: &corev1.EnvVarSource{
+										SecretKeyRef: &corev1.SecretKeySelector{
+											LocalObjectReference: corev1.LocalObjectReference{Name: spec.BearerTokenSecretName(instanceName)},
+											Key:                  spec.BearerTokenSecretKey,
+										},
+									},
 								},
 								{
 									Name:  "CALLBACK_URL",
@@ -587,8 +597,13 @@ func TestCreateInstance(t *testing.T) {
 									Value: "https://metadata.test",
 								},
 								{
-									Name:  "BEARER_TOKEN",
-									Value: "test-token",
+									Name: "BEARER_TOKEN",
+									ValueFrom: &corev1.EnvVarSource{
+										SecretKeyRef: &corev1.SecretKeySelector{
+											LocalObjectReference: corev1.LocalObjectReference{Name: spec.BearerTokenSecretName(instanceName)},
+											Key:                  spec.BearerTokenSecretKey,
+										},
+									},
 								},
 								{
 									Name:  "CALLBACK_URL",
@@ -757,8 +772,13 @@ func TestCreateInstance(t *testing.T) {
 									Value: "https://metadata.test",
 								},
 								{
-									Name:  "BEARER_TOKEN",
-									Value: "test-token",
+									Name: "BEARER_TOKEN",
+									ValueFrom: &corev1.EnvVarSource{
+										SecretKeyRef: &corev1.SecretKeySelector{
+											LocalObjectReference: corev1.LocalObjectReference{Name: spec.BearerTokenSecretName(instanceName)},
+											Key:                  spec.BearerTokenSecretKey,
+										},
+									},
 								},
 								{
 									Name:  "CALLBACK_URL",
@@ -931,8 +951,13 @@ func TestCreateInstance(t *testing.T) {
 									Value: "https://metadata.test",
 								},
 								{
-									Name:  "BEARER_TOKEN",
-									Value: "test-token",
+									Name: "BEARER_TOKEN",
+									ValueFrom: &corev1.EnvVarSource{
+										SecretKeyRef: &corev1.SecretKeySelector{
+											LocalObjectReference: corev1.LocalObjectReference{Name: spec.BearerTokenSecretName(instanceName)},
+											Key:                  spec.BearerTokenSecretKey,
+										},
+									},
 								},
 								{
 									Name:  "CALLBACK_URL",
@@ -1121,8 +1146,13 @@ func TestCreateInstance(t *testing.T) {
 									Value: "https://metadata.test",
 								},
 								{
-									Name:  "BEARER_TOKEN",
-									Value: "test-token",
+									Name: "BEARER_TOKEN",
+									ValueFrom: &corev1.EnvVarSource{
+										SecretKeyRef: &corev1.SecretKeySelector{
+											LocalObjectReference: corev1.LocalObjectReference{Name: spec.BearerTokenSecretName(instanceName)},
+											Key:                  spec.BearerTokenSecretKey,
+										},
+									},
 								},
 								{
 									Name:  "CALLBACK_URL",
@@ -1342,8 +1372,13 @@ func TestCreateInstance(t *testing.T) {
 									Value: "https://metadata.test",
 								},
 								{
-									Name:  "BEARER_TOKEN",
-									Value: "test-token",
+									Name: "BEARER_TOKEN",
+									ValueFrom: &corev1.EnvVarSource{
+										SecretKeyRef: &corev1.SecretKeySelector{
+											LocalObjectReference: corev1.LocalObjectReference{Name: spec.BearerTokenSecretName(instanceName)},
+											Key:                  spec.BearerTokenSecretKey,
+										},
+									},
 								},
 								{
 									Name:  "CALLBACK_URL",
@@ -1565,8 +1600,13 @@ func TestCreateInstance(t *testing.T) {
 									Value: "https://metadata.test",
 								},
 								{
-									Name:  "BEARER_TOKEN",
-									Value: "test-token",
+									Name: "BEARER_TOKEN",
+									ValueFrom: &corev1.EnvVarSource{
+										SecretKeyRef: &corev1.SecretKeySelector{
+											LocalObjectReference: corev1.LocalObjectReference{Name: spec.BearerTokenSecretName(instanceName)},
+											Key:                  spec.BearerTokenSecretKey,
+										},
+									},
 								},
 								{
 									Name:  "CALLBACK_URL",
@@ -1628,6 +1668,15 @@ func TestCreateInstance(t *testing.T) {
 
 			// compare created pod with expected pod
 			assert.Equal(t, tc.expectedPodInstance, createdPod)
+
+			// the token is in a Secret owned by the pod, not in the pod spec
+			secret, err := client.CoreV1().Secrets(config.Config.RunnerNamespace).Get(context.Background(), spec.BearerTokenSecretName(instanceName), metav1.GetOptions{})
+			assert.NoError(t, err)
+			assert.Equal(t, []byte(tc.bootstrapParams.InstanceToken), secret.Data[spec.BearerTokenSecretKey])
+			if assert.Len(t, secret.OwnerReferences, 1) {
+				assert.Equal(t, "Pod", secret.OwnerReferences[0].Kind)
+				assert.Equal(t, createdPod.Name, secret.OwnerReferences[0].Name)
+			}
 		})
 	}
 }
