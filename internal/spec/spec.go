@@ -241,6 +241,17 @@ func CreateRunnerVolumeMount(pod *corev1.Pod, runnerContainerName string) error 
 	return nil
 }
 
+// BearerTokenSecretKey is the key of the instance token in its Secret.
+const BearerTokenSecretKey = "token"
+
+// BearerTokenSecretName names the Secret that holds an instance's GARM token.
+// The token reaches the runner through a secretKeyRef rather than a literal env
+// value, so that read access to pods (the built-in view role) does not hand
+// out a credential that can fetch the runner's JIT config.
+func BearerTokenSecretName(instanceName string) string {
+	return strings.ToLower(instanceName) + "-bearer-token"
+}
+
 func GetRunnerEnvs(gitHubScope GitHubScopeDetails, bootstrapParams params.BootstrapInstance) []corev1.EnvVar {
 	return []corev1.EnvVar{
 		{
@@ -296,8 +307,13 @@ func GetRunnerEnvs(gitHubScope GitHubScopeDetails, bootstrapParams params.Bootst
 			Value: bootstrapParams.MetadataURL,
 		},
 		{
-			Name:  "BEARER_TOKEN",
-			Value: bootstrapParams.InstanceToken,
+			Name: "BEARER_TOKEN",
+			ValueFrom: &corev1.EnvVarSource{
+				SecretKeyRef: &corev1.SecretKeySelector{
+					LocalObjectReference: corev1.LocalObjectReference{Name: BearerTokenSecretName(bootstrapParams.Name)},
+					Key:                  BearerTokenSecretKey,
+				},
+			},
 		},
 		{
 			Name:  "CALLBACK_URL",

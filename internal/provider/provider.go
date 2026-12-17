@@ -88,11 +88,24 @@ func (p Provider) CreateInstance(_ context.Context, bootstrapParams params.Boots
 		return params.ProviderInstance{}, err
 	}
 
+	err = p.applyBearerTokenSecret(bootstrapParams.Name, labels, bootstrapParams.InstanceToken)
+	if err != nil {
+		return params.ProviderInstance{}, fmt.Errorf("error calling CreateInstance: can not create token secret for %v: %w", podName, err)
+	}
+
 	pod, err = p.ClientSet.CoreV1().
 		Pods(config.Config.RunnerNamespace).
 		Create(context.Background(), mergedPod, metav1.CreateOptions{})
 	if err != nil {
-		return params.ProviderInstance{}, fmt.Errorf("error calling CreateInstance: can not create pod %v: %w", pod.Name, err)
+		p.deleteBearerTokenSecret(bootstrapParams.Name)
+		return params.ProviderInstance{}, fmt.Errorf("error calling CreateInstance: can not create pod %v: %w", podName, err)
+	}
+
+	// Owned by the pod, so the garbage collector removes it with the pod even
+	// when DeleteInstance never runs. Best effort: DeleteInstance and
+	// RemoveAllInstances delete it explicitly too.
+	if err := p.setBearerTokenSecretOwner(pod); err != nil {
+		slog.Warn(fmt.Sprintf("could not set owner of token secret for pod %v: %v", pod.Name, err))
 	}
 
 	result, err := spec.PodToInstance(pod, params.InstanceRunning)
@@ -101,6 +114,50 @@ func (p Provider) CreateInstance(_ context.Context, bootstrapParams params.Boots
 	}
 
 	return *result, nil
+}
+
+func (p Provider) applyBearerTokenSecret(instance string, labels map[string]string, token string) error {
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      spec.BearerTokenSecretName(instance),
+			Namespace: config.Config.RunnerNamespace,
+			Labels:    labels,
+		},
+		Type: corev1.SecretTypeOpaque,
+		Data: map[string][]byte{spec.BearerTokenSecretKey: []byte(token)},
+	}
+	secrets := p.ClientSet.CoreV1().Secrets(config.Config.RunnerNamespace)
+	_, err := secrets.Create(context.Background(), secret, metav1.CreateOptions{})
+	if apierrors.IsAlreadyExists(err) {
+		// Left over from a CreateInstance that failed after creating it.
+		_, err = secrets.Update(context.Background(), secret, metav1.UpdateOptions{})
+	}
+	return err
+}
+
+func (p Provider) setBearerTokenSecretOwner(pod *corev1.Pod) error {
+	secrets := p.ClientSet.CoreV1().Secrets(pod.Namespace)
+	secret, err := secrets.Get(context.Background(), spec.BearerTokenSecretName(pod.Name), metav1.GetOptions{})
+	if err != nil {
+		return err
+	}
+	secret.OwnerReferences = []metav1.OwnerReference{{
+		APIVersion: "v1",
+		Kind:       "Pod",
+		Name:       pod.Name,
+		UID:        pod.UID,
+	}}
+	_, err = secrets.Update(context.Background(), secret, metav1.UpdateOptions{})
+	return err
+}
+
+func (p Provider) deleteBearerTokenSecret(instance string) {
+	err := p.ClientSet.CoreV1().
+		Secrets(config.Config.RunnerNamespace).
+		Delete(context.Background(), spec.BearerTokenSecretName(instance), metav1.DeleteOptions{})
+	if err != nil && !apierrors.IsNotFound(err) {
+		slog.Error(fmt.Sprintf("could not delete token secret for instance %v: %v", instance, err))
+	}
 }
 
 func (p Provider) ensureNamespace(runnerNamespace string) error {
@@ -151,6 +208,7 @@ func mergePodSpecs(pod *corev1.Pod, template corev1.PodTemplateSpec) (*corev1.Po
 
 func (p Provider) DeleteInstance(_ context.Context, instance string) error {
 	podName := strings.ToLower(instance)
+	p.deleteBearerTokenSecret(instance)
 	err := p.ClientSet.CoreV1().
 		Pods(config.Config.RunnerNamespace).
 		Delete(context.Background(), podName, metav1.DeleteOptions{})
@@ -216,6 +274,7 @@ func (p Provider) RemoveAllInstances(_ context.Context) error {
 	}
 
 	for _, pod := range pods.Items {
+		p.deleteBearerTokenSecret(pod.Name)
 		err := p.ClientSet.CoreV1().
 			Pods(config.Config.RunnerNamespace).
 			Delete(context.Background(), pod.Name, metav1.DeleteOptions{})
